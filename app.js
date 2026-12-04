@@ -1,6 +1,6 @@
 import { firebaseConfig } from "./firebase-config.js";
 
-const FIREBASE_VERSION = "12.6.0";
+const FIREBASE_VERSION = "12.6.0"; // also change it in sw.js
 const DEMO = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("PASTE");
 
 // ---------------------------------------------------------------------------
@@ -67,8 +67,18 @@ async function createFirebaseBackend() {
     import(`${base}/firebase-firestore.js`),
   ]);
   const app = initializeApp(firebaseConfig);
-  const auth = A.getAuth(app);
-  A.getRedirectResult(auth).catch(() => {});
+  // Not getAuth(): on phones it loads Google's sign-in helper at startup, which
+  // can leave the app on the spinner with a weak signal. The helper is only
+  // passed in when someone actually signs in.
+  const auth = A.initializeAuth(app, {
+    persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence],
+  });
+  const resolver = A.browserPopupRedirectResolver;
+  // Finish a redirect sign-in, only if we started one.
+  if (sessionStorage.getItem("grocery-redirect")) {
+    sessionStorage.removeItem("grocery-redirect");
+    A.getRedirectResult(auth, resolver).catch((e) => console.error(e));
+  }
   const db = F.initializeFirestore(app, {
     localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
   });
@@ -82,10 +92,11 @@ async function createFirebaseBackend() {
       const provider = new A.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       try {
-        await A.signInWithPopup(auth, provider);
+        await A.signInWithPopup(auth, provider, resolver);
       } catch (e) {
         if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
-          await A.signInWithRedirect(auth, provider);
+          sessionStorage.setItem("grocery-redirect", "1");
+          await A.signInWithRedirect(auth, provider, resolver);
         } else throw e;
       }
     },
@@ -215,29 +226,39 @@ function onUserChanged(u) {
   }
 
   showScreen("loading");
-  const onError = (e) => {
-    console.error(e);
-    if (e.code === "permission-denied") showDenied();
-    else toast("Lost connection to the list. Retrying…");
+  // A listener that reports an error is finished for good, so start a new one.
+  const listen = (col, cb) => {
+    let stop, timer, wait = 2000;
+    const start = () => {
+      stop = backend.subscribe(col, (docs, meta) => { wait = 2000; cb(docs, meta); }, (e) => {
+        console.error(e);
+        if (e.code === "permission-denied") { showDenied(); return; }
+        toast("Lost connection to the list. Retrying…");
+        timer = setTimeout(start, wait);
+        wait = Math.min(wait * 2, 60000);
+      });
+    };
+    start();
+    return () => { clearTimeout(timer); stop(); };
   };
   let gotCategories = false, gotItems = false;
   const ready = () => { if (gotCategories && gotItems) { showScreen("app"); render(); } };
 
   unsubscribers.push(
-    backend.subscribe("categories", (docs, meta) => {
+    listen("categories", (docs, meta) => {
       categories = docs;
       if (docs.length === 0 && !meta.fromCache) seedCategories();
       gotCategories = true; ready(); renderCategorySelects(); render();
-    }, onError),
-    backend.subscribe("items", (docs) => {
+    }),
+    listen("items", (docs) => {
       items = docs;
       gotItems = true; ready(); render(); renderHistory();
-    }, onError),
-    backend.subscribe("history", (docs) => {
+    }),
+    listen("history", (docs) => {
       history.clear();
       for (const d of docs) history.set(d.id, d);
       renderHistory();
-    }, onError),
+    }),
   );
 }
 
@@ -836,7 +857,10 @@ async function main() {
   } catch (e) {
     console.error(e);
     showScreen("signin");
-    $("signin-error").textContent = "Couldn't load. Check your internet connection and reload.";
+    // Signing in can't work without the Firebase code, so offer a reload instead.
+    $("btn-signin").textContent = "Try again";
+    $("btn-signin").onclick = () => location.reload();
+    $("signin-error").textContent = "Couldn't load. Check your internet connection and try again.";
     $("signin-error").hidden = false;
     return;
   }
