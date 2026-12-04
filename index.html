@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Grocery List</title>
+  <meta name="theme-color" content="#2f8f5b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Groceries">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="demo-banner" class="demo-banner" hidden>
+    Demo mode: changes stay on this device only. Add your Firebase settings to share the list.
+  </div>
+
+  <!-- Loading -->
+  <section id="screen-loading" class="screen center">
+    <div class="spinner" aria-label="Loading"></div>
+  </section>
+
+  <!-- Sign in -->
+  <section id="screen-signin" class="screen center" hidden>
+    <img src="icons/icon.svg" alt="" class="hero-icon">
+    <h1>Family Grocery List</h1>
+    <p class="muted">Sign in with the Google account your family list was shared with.</p>
+    <button id="btn-signin" class="btn btn-primary btn-lg">
+      <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+      Sign in with Google
+    </button>
+    <p id="signin-error" class="error" hidden></p>
+  </section>
+
+  <!-- Not on the allow list -->
+  <section id="screen-denied" class="screen center" hidden>
+    <h1>Not on the list yet</h1>
+    <p class="muted">The account <strong id="denied-email"></strong> doesn't have access to this grocery list.</p>
+    <p class="muted">Ask whoever set up the list to add your email address, then try again.</p>
+    <button id="btn-denied-signout" class="btn">Use a different account</button>
+  </section>
+
+  <!-- Main app -->
+  <section id="screen-app" class="screen" hidden>
+    <header class="topbar">
+      <div>
+        <h1 class="title">Groceries</h1>
+        <p id="summary" class="summary"></p>
+      </div>
+      <button id="btn-menu" class="avatar-btn" aria-label="Menu">
+        <img id="avatar" alt="" hidden>
+        <span id="avatar-initial"></span>
+      </button>
+    </header>
+
+    <main id="list" class="list" aria-live="polite"></main>
+
+    <div id="empty" class="empty" hidden>
+      <p class="empty-icon">🧺</p>
+      <p>The list is empty.</p>
+      <p class="muted">Add something below.</p>
+    </div>
+
+    <div class="list-footer">
+      <button id="btn-add-category" class="add-cat" type="button">＋ New category</button>
+    </div>
+
+    <form id="add-form" class="addbar" autocomplete="off">
+      <input id="add-name" type="text" placeholder="Add an item…" list="history-list"
+             enterkeyhint="done" autocapitalize="sentences" aria-label="Item name" required>
+      <datalist id="history-list"></datalist>
+      <select id="add-category" aria-label="Category"></select>
+      <button class="btn btn-primary" type="submit" aria-label="Add item">Add</button>
+    </form>
+  </section>
+
+  <!-- Menu -->
+  <dialog id="dlg-menu" class="sheet">
+    <p class="muted small">Signed in as <strong id="menu-email"></strong></p>
+    <button class="sheet-btn" data-action="categories">🗂️ Manage categories</button>
+    <button class="sheet-btn" data-action="clear">🧹 Remove checked items from the list <span id="menu-checked-count"></span>
+      <span class="sheet-hint">After shopping: deletes what you bought.</span></button>
+    <button class="sheet-btn" data-action="uncheck">↩️ Uncheck all items
+      <span class="sheet-hint">Keeps every item on the list, just un-ticks them.</span></button>
+    <button class="sheet-btn" data-action="signout">🚪 Sign out</button>
+    <button class="sheet-btn sheet-cancel" data-action="close">Close</button>
+  </dialog>
+
+  <!-- Edit item -->
+  <dialog id="dlg-edit" class="sheet">
+    <form id="edit-form" method="dialog">
+      <h2>Edit item</h2>
+      <label>Name <input id="edit-name" type="text" required></label>
+      <label>Category <select id="edit-category"></select></label>
+      <p id="edit-meta" class="muted small"></p>
+      <div class="row">
+        <button type="button" id="btn-edit-delete" class="btn btn-danger">Delete</button>
+        <span class="grow"></span>
+        <button type="button" id="btn-edit-cancel" class="btn">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Manage categories -->
+  <dialog id="dlg-categories" class="sheet sheet-tall">
+    <h2>Categories</h2>
+    <form id="cat-add-form" class="row cat-add-form">
+      <input id="cat-add-emoji" type="text" placeholder="🛒" maxlength="4" class="emoji-input" aria-label="Emoji">
+      <input id="cat-add-name" type="text" placeholder="New category name" required class="grow" aria-label="New category name">
+      <button class="btn btn-primary" type="submit">Add</button>
+    </form>
+    <p class="muted small">Drag ⠿ or use the arrows to match the order you walk through the store.</p>
+    <ul id="cat-editor" class="cat-editor"></ul>
+    <button class="sheet-btn sheet-cancel" id="btn-cat-close">Done</button>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

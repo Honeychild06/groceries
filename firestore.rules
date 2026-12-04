@@ -1,0 +1,27 @@
+rules_version = '2';
+
+// Who can see and change the grocery list.
+// Paste this into Firebase console -> Firestore Database -> Rules, replace the
+// example emails with your family's Google accounts (lowercase), and Publish.
+// To add or remove someone later, edit the list and Publish again.
+//
+// Tip: if your GitHub repo is public, keep your real emails out of this file
+// in the repo. Only the copy in the Firebase console needs them.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isFamily() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'parent1@gmail.com',
+          'parent2@gmail.com',
+          'kid@gmail.com'
+        ];
+    }
+
+    match /items/{id}      { allow read, write: if isFamily(); }
+    match /categories/{id} { allow read, write: if isFamily(); }
+    match /history/{id}    { allow read, write: if isFamily(); }
+  }
+}
