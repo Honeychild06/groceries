@@ -1,6 +1,6 @@
 // Lets the app open with a weak or no signal (e.g. in the back of the store).
 // The list itself is kept offline by Firestore; this caches the app's own files.
-const CACHE = "grocery-shell-v4";
+const CACHE = "grocery-shell-v5";
 const SHELL = [
   "./", "index.html", "styles.css", "app.js", "firebase-config.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
@@ -32,9 +32,10 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // The app's own files: try the network so updates show up, fall back to the cache.
+  // The app's own files: ask the server for the newest copy so updates show up
+  // right away (not after the browser's own cache expires); fall back to our cache offline.
   if (url.origin === self.location.origin) {
-    e.respondWith(fetch(req).then((res) => {
+    e.respondWith(fetch(req, { cache: "no-cache" }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req).then((hit) => hit || caches.match("index.html"))));
