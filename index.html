@@ -119,6 +119,20 @@
     <button class="sheet-btn sheet-cancel" id="btn-cat-close">Done</button>
   </dialog>
 
+  <!-- In-app question (replaces the browser's prompt/confirm boxes) -->
+  <dialog id="dlg-ask" class="sheet">
+    <form id="ask-form">
+      <h2 id="ask-title"></h2>
+      <p id="ask-message" class="muted"></p>
+      <input id="ask-input" type="text" autocapitalize="words" enterkeyhint="done" aria-labelledby="ask-title">
+      <div class="row ask-buttons">
+        <span class="grow"></span>
+        <button type="button" id="ask-cancel" class="btn">Cancel</button>
+        <button type="submit" id="ask-ok" class="btn btn-primary">OK</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script type="module" src="app.js"></script>

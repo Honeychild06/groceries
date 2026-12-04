@@ -228,3 +228,9 @@ body:has(.dragging) { user-select: none; -webkit-user-select: none; }
   background: none; border: 2px dashed var(--line); border-radius: var(--radius); cursor: pointer;
 }
 .cat-add-form { margin-bottom: 6px; }
+
+/* In-app question sheet */
+#ask-message { margin: 4px 0 12px; }
+#ask-input { width: 100%; margin-bottom: 14px; }
+.ask-buttons { margin-top: 4px; }
+.btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }

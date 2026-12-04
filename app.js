@@ -509,6 +509,49 @@ function toggleCollapsed(id) {
 }
 
 // ---------------------------------------------------------------------------
+// In-app questions. Used instead of the browser's prompt()/confirm() boxes,
+// which some phone browsers and installed apps block.
+// Resolves to the typed text (input: true), true (OK), or null (cancelled).
+// ---------------------------------------------------------------------------
+let settleOpenQuestion = null;
+
+function ask({ title, message = "", input = false, placeholder = "", okLabel = "OK", danger = false }) {
+  if (settleOpenQuestion) settleOpenQuestion(null); // only one question at a time
+  return new Promise((resolve) => {
+    const dlg = $("dlg-ask"), field = $("ask-input");
+    // Answer straight away when a button is tapped. The dialog's "close" event
+    // arrives a moment later and is only used for tapping outside / Escape; a
+    // late one from an earlier question is ignored because the dialog is open again.
+    let settled = false;
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      settleOpenQuestion = null;
+      if (dlg.open) dlg.close();
+      resolve(value);
+    };
+    settleOpenQuestion = settle;
+    $("ask-title").textContent = title;
+    $("ask-message").textContent = message;
+    $("ask-message").hidden = !message;
+    field.hidden = !input;
+    field.value = "";
+    field.placeholder = placeholder;
+    $("ask-ok").textContent = okLabel;
+    $("ask-ok").className = "btn " + (danger ? "btn-danger-solid" : "btn-primary");
+    $("ask-form").onsubmit = (e) => {
+      e.preventDefault();
+      if (input && !field.value.trim()) { field.focus(); return; }
+      settle(input ? field.value.trim() : true);
+    };
+    $("ask-cancel").onclick = () => settle(null);
+    dlg.onclose = () => { if (!dlg.open) settle(null); };
+    if (!dlg.open) dlg.showModal();
+    if (input) field.focus();
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Item actions
 // ---------------------------------------------------------------------------
 function toggleItem(it) {
@@ -568,10 +611,11 @@ function deleteItem(id) {
   toast(`Deleted ${it.name}`, "Undo", () => save([{ type: "set", col: "items", id, data }]));
 }
 
-function clearChecked() {
+async function clearChecked() {
   const done = items.filter((i) => i.checked);
   if (!done.length) { toast("Nothing is checked off"); return; }
-  if (!confirm(`Remove ${done.length} checked item${done.length > 1 ? "s" : ""} from the list?`)) return;
+  const n = `${done.length} checked item${done.length > 1 ? "s" : ""}`;
+  if (!(await ask({ title: `Remove ${n}?`, message: "They'll be deleted from the list for everyone.", okLabel: "Remove", danger: true }))) return;
   // Batches top out at 500 writes; a grocery list won't get near that, but be safe.
   for (let i = 0; i < done.length; i += 450) {
     save(done.slice(i, i + 450).map((it) => ({ type: "delete", col: "items", id: it.id })));
@@ -642,12 +686,12 @@ function moveCategory(index, dir) {
   renderCategoryEditor();
 }
 
-function deleteCategory(cat) {
+async function deleteCategory(cat) {
   const inIt = items.filter((i) => i.category === cat.id);
   const msg = inIt.length
     ? `Delete "${cat.name}"? Its ${inIt.length} item${inIt.length > 1 ? "s" : ""} will move to Other.`
     : `Delete "${cat.name}"?`;
-  if (!confirm(msg)) return;
+  if (!(await ask({ title: "Delete category?", message: msg, okLabel: "Delete", danger: true }))) return;
   save([
     ...inIt.map((it) => ({ type: "update", col: "items", id: it.id, data: { category: FALLBACK_CATEGORY } })),
     { type: "delete", col: "categories", id: cat.id },
@@ -672,8 +716,8 @@ function addCategory(name, emoji) {
 }
 
 // Asks for a name and creates the category. Returns its id, or null if cancelled.
-function promptNewCategory() {
-  const name = (prompt("Name of the new category:") || "").trim();
+async function promptNewCategory() {
+  const name = (await ask({ title: "New category", input: true, placeholder: "e.g. Baby, Pet Supplies", okLabel: "Add" })) || "";
   if (!name) return null;
   const existing = categories.find((c) => normalize(c.name) === normalize(name));
   if (existing) { toast(`${existing.name} already exists`); return existing.id; }
@@ -723,8 +767,12 @@ function wireUp() {
     const sel = $(id);
     sel.addEventListener("change", () => {
       if (sel.value === NEW_CATEGORY) {
-        const created = promptNewCategory();
-        sel.value = created || sel.dataset.prev || FALLBACK_CATEGORY;
+        promptNewCategory().then((created) => {
+          sel.value = created || sel.dataset.prev || FALLBACK_CATEGORY;
+          sel.dataset.prev = sel.value;
+        });
+        if (id === "add-category") categoryTouched = true;
+        return;
       }
       sel.dataset.prev = sel.value;
       if (id === "add-category") categoryTouched = true;
@@ -763,8 +811,8 @@ function wireUp() {
     $("cat-add-emoji").value = "";
   });
   // "New category" under the list: create it, then get ready to add its first item.
-  $("btn-add-category").onclick = () => {
-    const id = promptNewCategory();
+  $("btn-add-category").onclick = async () => {
+    const id = await promptNewCategory();
     if (!id) return;
     $("add-category").value = id;
     $("add-category").dataset.prev = id;
