@@ -1,14 +1,12 @@
-// Paste the settings from your Firebase project here (see SETUP.md, step 4).
-// These values are not secret: they only identify your project. Who can read
-// and change the list is controlled by the rules in firestore.rules.
-//
-// While apiKey still starts with "PASTE", the app runs in demo mode and keeps
-// the list on this device only.
+// Settings for the family-groceries Firebase project.
+// These values are not secret: they only identify the project. Who can read
+// and change the list is controlled by the rules in Firebase
+// (Firestore Database -> Rules); see firestore.rules and SETUP.md.
 export const firebaseConfig = {
-  apiKey: "PASTE_YOUR_API_KEY",
-  authDomain: "your-project.firebaseapp.com",
-  projectId: "your-project",
-  storageBucket: "your-project.firebasestorage.app",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000",
+  apiKey: "AIzaSyA7VNWkSzMO4j6-ASVVh_y4AcdkGloaG18",
+  authDomain: "family-groceries-f3e76.firebaseapp.com",
+  projectId: "family-groceries-f3e76",
+  storageBucket: "family-groceries-f3e76.firebasestorage.app",
+  messagingSenderId: "203008210177",
+  appId: "1:203008210177:web:b4880422beb977bf985700",
 };
