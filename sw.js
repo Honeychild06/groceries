@@ -1,7 +1,7 @@
 // Lets the app open with a weak or no signal (e.g. in the back of the store).
 // The list itself is kept offline by Firestore; this caches the app's own files
 // and the Firebase code they load.
-const CACHE = "grocery-shell-v7";
+const CACHE = "grocery-shell-v8";
 const SHELL = [
   "./", "index.html", "styles.css", "app.js", "firebase-config.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",

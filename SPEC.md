@@ -4,7 +4,7 @@ What the app should do, as agreed on 2026-12-04.
 
 ## Status
 
-The app is new and not yet in regular use. Stores and notes are **not built yet**.
+The app is in use. Stores are built. Notes are **not built yet**.
 
 ## People and access
 
@@ -14,7 +14,7 @@ The app is new and not yet in regular use. Stores and notes are **not built yet*
 - Every approved person can do everything, including adding and deleting items
   and categories. There are no roles.
 
-## Stores (not built)
+## Stores
 
 - Two stores: Costco and a regular grocery store.
 - Shown as tabs: **All / Costco / Grocery**. A store tab shows only what can be
@@ -25,6 +25,9 @@ The app is new and not yet in regular use. Stores and notes are **not built yet*
   It can still be changed.
 - Adding from a store tab uses that store, unless the item has a remembered one.
   In that case the remembered store is used and the app says so on screen.
+- "Remove checked items" and "Uncheck all" only affect the items shown on the
+  current tab.
+- Items added before stores existed count as Either.
 - Both stores share one category order. Separate orders may be considered after
   a few shopping trips.
 
@@ -45,8 +48,8 @@ The app is new and not yet in regular use. Stores and notes are **not built yet*
 ## Order of work
 
 1. Check reliability: privacy, sign-in and offline use.
-2. Add stores and notes.
-3. Invite everyone.
+2. Add stores (built), then notes.
+3. Invite everyone (done).
 
 ### Reliability checks
 

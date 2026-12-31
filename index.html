@@ -47,7 +47,7 @@
   <!-- Main app -->
   <section id="screen-app" class="screen" hidden>
     <header class="topbar">
-      <div>
+      <div class="grow">
         <h1 class="title">Groceries</h1>
         <p id="summary" class="summary"></p>
       </div>
@@ -55,13 +55,18 @@
         <img id="avatar" alt="" hidden>
         <span id="avatar-initial"></span>
       </button>
+      <div id="store-tabs" class="tabs" role="group" aria-label="Store">
+        <button type="button" data-tab="all" aria-pressed="true">All</button>
+        <button type="button" data-tab="costco" aria-pressed="false">Costco</button>
+        <button type="button" data-tab="grocery" aria-pressed="false">Grocery</button>
+      </div>
     </header>
 
     <main id="list" class="list" aria-live="polite"></main>
 
     <div id="empty" class="empty" hidden>
       <p class="empty-icon">🧺</p>
-      <p>The list is empty.</p>
+      <p id="empty-text">The list is empty.</p>
       <p class="muted">Add something below.</p>
     </div>
 
@@ -73,8 +78,9 @@
       <input id="add-name" type="text" placeholder="Add an item…" list="history-list"
              enterkeyhint="done" autocapitalize="sentences" aria-label="Item name" required>
       <datalist id="history-list"></datalist>
-      <select id="add-category" aria-label="Category"></select>
       <button class="btn btn-primary" type="submit" aria-label="Add item">Add</button>
+      <select id="add-category" aria-label="Category"></select>
+      <select id="add-store" aria-label="Store"></select>
     </form>
   </section>
 
@@ -82,9 +88,9 @@
   <dialog id="dlg-menu" class="sheet">
     <p class="muted small">Signed in as <strong id="menu-email"></strong></p>
     <button class="sheet-btn" data-action="categories">🗂️ Manage categories</button>
-    <button class="sheet-btn" data-action="clear">🧹 Remove checked items from the list <span id="menu-checked-count"></span>
+    <button class="sheet-btn" data-action="clear">🧹 Remove checked items from <span id="menu-clear-where">the list</span> <span id="menu-checked-count"></span>
       <span class="sheet-hint">After shopping: deletes what you bought.</span></button>
-    <button class="sheet-btn" data-action="uncheck">↩️ Uncheck all items
+    <button class="sheet-btn" data-action="uncheck">↩️ Uncheck <span id="menu-uncheck-where">all items</span>
       <span class="sheet-hint">Keeps every item on the list, just un-ticks them.</span></button>
     <button class="sheet-btn" data-action="signout">🚪 Sign out</button>
     <button class="sheet-btn sheet-cancel" data-action="close">Close</button>
@@ -96,6 +102,7 @@
       <h2>Edit item</h2>
       <label>Name <input id="edit-name" type="text" required></label>
       <label>Category <select id="edit-category"></select></label>
+      <label>Store <select id="edit-store"></select></label>
       <p id="edit-meta" class="muted small"></p>
       <div class="row">
         <button type="button" id="btn-edit-delete" class="btn btn-danger">Delete</button>

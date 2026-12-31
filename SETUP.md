@@ -63,10 +63,12 @@ gets the starter categories (Produce, Bakery, Deli, Dairy, Snacks, and so on).
 - **Tap an item** to check it off; tap again to uncheck.
 - **Add** with the bar at the bottom. The category is picked for you (it learns
   from what your family has added before); change it if it's wrong.
-- **⋯ next to an item** to rename it, move it to another category, or delete it.
+- **All / Costco / Grocery** at the top shows everything, or only what you can
+  buy at that store. Items marked *Either store* show on both.
+- **⋯ next to an item** to rename it, change its category or store, or delete it.
 - **Tap a category name** to fold it away.
-- **Your picture (top right)** → *Clear checked items* after a shopping trip,
-  or *Manage categories* to add, rename, reorder, or remove categories.
+- **Your picture (top right)** → *Clear checked items* after a shopping trip
+  (on a store tab, only that tab's items), or *Manage categories* to add, rename, reorder, or remove categories.
 
 ## Adding or removing a family member
 
