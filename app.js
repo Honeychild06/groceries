@@ -22,6 +22,11 @@ const DEFAULT_CATEGORIES = [
 ];
 const FALLBACK_CATEGORY = "other";
 const NEW_CATEGORY = "__new__"; // the "New category…" choice in the category pickers
+// Where an item can be bought. Items saved before stores existed have no store
+// and count as Either.
+const STORES = { either: "Either store", costco: "Costco", grocery: "Grocery" };
+const DEFAULT_STORE = "either";
+const storeOf = (x) => (x && Object.hasOwn(STORES, x.store) ? x.store : DEFAULT_STORE);
 const escapeAttr = (s) => String(s).replace(/[&"<>]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // First guess for items nobody has added before. After an item has been added
@@ -165,10 +170,13 @@ let backend;
 let user = null;
 let categories = [];
 let items = [];
-const history = new Map(); // historyKey -> { name, category }
+const history = new Map(); // historyKey -> { name, category, store }
 let unsubscribers = [];
 let collapsed = new Set(JSON.parse(localStorage.getItem("grocery-collapsed") || "[]"));
 let categoryTouched = false;
+let storeTouched = false;
+let tab = localStorage.getItem("grocery-tab"); // "all", "costco" or "grocery"; each phone keeps its own
+if (tab !== "costco" && tab !== "grocery") tab = "all";
 let editingId = null;
 
 const $ = (id) => document.getElementById(id);
@@ -203,6 +211,8 @@ function save(ops) {
 const sortedCategories = () =>
   [...categories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name));
 const categoryExists = (id) => categories.some((c) => c.id === id);
+const onTab = (it) => tab === "all" || storeOf(it) === tab || storeOf(it) === "either";
+const visibleItems = () => items.filter(onTab);
 
 // ---------------------------------------------------------------------------
 // Sign-in flow
@@ -330,8 +340,8 @@ function startDrag(e, el, { containers, itemSelector, scroller = null, onBegin, 
   // Scroll when the finger is near the top or bottom edge.
   const tick = () => {
     const box = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-    const topEdge = box.top + (scroller ? 60 : 110);
-    const bottomEdge = box.bottom - (scroller ? 60 : 130);
+    const topEdge = box.top + (scroller ? 60 : 160);
+    const bottomEdge = box.bottom - (scroller ? 60 : 185);
     let dy = 0;
     if (y < topEdge) dy = -Math.min(18, (topEdge - y) / 3);
     else if (y > bottomEdge) dy = Math.min(18, (y - bottomEdge) / 3);
@@ -385,12 +395,19 @@ function finishItemDrag(li) {
   const ul = li.parentElement;
   const cat = ul.closest(".cat").dataset.cat;
   const ops = [];
-  [...ul.querySelectorAll(":scope > .item")].forEach((row, i) => {
-    const it = items.find((x) => x.id === row.dataset.id);
-    if (!it) return;
+  const shown = [...ul.querySelectorAll(":scope > .item")]
+    .map((row) => items.find((x) => x.id === row.dataset.id)).filter(Boolean);
+  // A store tab hides the other store's items; those keep their places.
+  const shownSet = new Set(shown);
+  const queue = [...shown];
+  const all = items
+    .filter((it) => shownSet.has(it) || (categoryExists(it.category) ? it.category : FALLBACK_CATEGORY) === cat)
+    .sort(byListOrder)
+    .map((it) => (shownSet.has(it) ? queue.shift() : it));
+  all.forEach((it, i) => {
     const data = {};
     if (it.order !== i * 10) data.order = i * 10;
-    if (it.category !== cat) data.category = cat;
+    if (shownSet.has(it) && it.category !== cat) data.category = cat;
     if (Object.keys(data).length) {
       Object.assign(it, data);
       ops.push({ type: "update", col: "items", id: it.id, data });
@@ -408,6 +425,8 @@ const GRIP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor
 const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent-ink)"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 const itemOrder = (it) => it.order ?? it.createdAt ?? 0;
+// Unchecked first, then in the order the family arranged them (newest last).
+const byListOrder = (a, b) => (a.checked - b.checked) || (itemOrder(a) - itemOrder(b));
 
 function render() {
   if ($("screen-app").hidden) return;
@@ -415,13 +434,13 @@ function render() {
   const list = $("list");
   const groups = new Map(sortedCategories().map((c) => [c.id, { cat: c, items: [] }]));
   if (!groups.has(FALLBACK_CATEGORY)) groups.set(FALLBACK_CATEGORY, { cat: { id: FALLBACK_CATEGORY, name: "Other", emoji: "🛒" }, items: [] });
-  for (const it of items) (groups.get(it.category) || groups.get(FALLBACK_CATEGORY)).items.push(it);
+  const visible = visibleItems();
+  for (const it of visible) (groups.get(it.category) || groups.get(FALLBACK_CATEGORY)).items.push(it);
 
   const frag = document.createDocumentFragment();
   for (const { cat, items: its } of groups.values()) {
     if (!its.length) continue;
-    // Unchecked first, then in the order the family arranged them (newest last).
-    its.sort((a, b) => (a.checked - b.checked) || (itemOrder(a) - itemOrder(b)));
+    its.sort(byListOrder);
     const left = its.filter((i) => !i.checked).length;
 
     const section = document.createElement("section");
@@ -471,6 +490,7 @@ function render() {
         <button class="item-toggle" role="checkbox" aria-checked="${!!it.checked}">
           <span class="box">${CHECK_SVG}</span>
           <span class="item-text"><span class="item-name"></span><span class="item-by"></span></span>
+          <span class="item-store" hidden></span>
         </button>
         <button class="item-more" aria-label="Edit">⋯</button>`;
       // Items can be dragged within a category or into another open category.
@@ -482,6 +502,11 @@ function render() {
       li.querySelector(".item-name").textContent = it.name;
       const firstName = (it.addedBy || "").split(" ")[0];
       li.querySelector(".item-by").textContent = firstName && firstName !== user?.name?.split(" ")[0] ? `added by ${firstName}` : "";
+      // On a store tab the only thing worth pointing out is what could wait for the other store.
+      const store = storeOf(it);
+      const label = tab === "all" ? (store === "either" ? "" : STORES[store]) : (store === "either" ? "Either" : "");
+      li.querySelector(".item-store").textContent = label;
+      li.querySelector(".item-store").hidden = !label;
       li.querySelector(".item-toggle").onclick = () => toggleItem(it);
       li.querySelector(".item-more").onclick = () => openEdit(it.id);
       ul.append(li);
@@ -491,10 +516,14 @@ function render() {
   }
   list.replaceChildren(frag);
 
-  const left = items.filter((i) => !i.checked).length;
-  const checked = items.length - left;
-  $("empty").hidden = items.length > 0;
-  $("summary").textContent = !items.length ? "Nothing on the list" : left ? `${left} to get` : "All done ✓";
+  for (const b of document.querySelectorAll("#store-tabs [data-tab]")) b.setAttribute("aria-pressed", b.dataset.tab === tab);
+  const left = visible.filter((i) => !i.checked).length;
+  const checked = visible.length - left;
+  $("empty").hidden = visible.length > 0;
+  $("empty-text").textContent = tab === "all" ? "The list is empty." : `Nothing to get at ${STORES[tab]}.`;
+  $("menu-clear-where").textContent = tab === "all" ? "the list" : `the ${STORES[tab]} tab`;
+  $("menu-uncheck-where").textContent = tab === "all" ? "all items" : `all items on the ${STORES[tab]} tab`;
+  $("summary").textContent = !visible.length ? "Nothing on the list" : left ? `${left} to get` : "All done ✓";
   $("menu-checked-count").textContent = checked ? `(${checked})` : "";
 }
 
@@ -511,6 +540,26 @@ function renderCategorySelects() {
     sel.dataset.prev = sel.value;
   }
   if ($("dlg-categories").open) renderCategoryEditor();
+}
+
+function setTab(next) {
+  tab = next;
+  localStorage.setItem("grocery-tab", tab);
+  suggestStore();
+  render();
+  window.scrollTo(0, 0);
+}
+
+// The store last used for this item, or null if it has never had one.
+function rememberedStore(name) {
+  const h = history.get(historyKey(name));
+  return h && Object.hasOwn(STORES, h.store) ? h.store : null;
+}
+
+// Fills in the store next to the add box, unless someone has picked one.
+function suggestStore() {
+  if (storeTouched) return;
+  $("add-store").value = rememberedStore($("add-name").value) || (tab === "all" ? DEFAULT_STORE : tab);
 }
 
 function renderHistory() {
@@ -581,23 +630,30 @@ function toggleItem(it) {
   if (navigator.vibrate) navigator.vibrate(10);
 }
 
-function addItem(rawName, category) {
+function addItem(rawName, category, store, storePicked) {
   const name = rawName.trim().replace(/\s+/g, " ");
   if (!name) return;
   const existing = items.find((i) => normalize(i.name) === normalize(name));
   const ops = [];
+  // Say so when the item doesn't simply go to the store tab being looked at.
+  let where = "";
+  if (tab !== "all" && store !== tab) {
+    const place = store === "either" ? "for either store" : `to ${STORES[store]}`;
+    where = storePicked ? `Added ${name} ${place}` : `Added ${name} ${place}, like last time`;
+  }
   if (existing && !existing.checked) {
-    toast(`${existing.name} is already on the list`);
+    toast(onTab(existing) ? `${existing.name} is already on the list` : `${existing.name} is already on the ${STORES[storeOf(existing)]} list`);
     return;
   }
   if (existing) {
-    ops.push({ type: "update", col: "items", id: existing.id, data: { checked: false, checkedBy: null, checkedAt: null, category, addedBy: user.name } });
-    toast(`${existing.name} is back on the list`);
+    ops.push({ type: "update", col: "items", id: existing.id, data: { checked: false, checkedBy: null, checkedAt: null, category, store, addedBy: user.name } });
+    toast(where || `${existing.name} is back on the list`);
   } else {
-    ops.push({ type: "set", col: "items", id: backend.newId(), data: { name, category, checked: false, addedBy: user.name, createdAt: Date.now(), order: Date.now() } });
+    ops.push({ type: "set", col: "items", id: backend.newId(), data: { name, category, store, checked: false, addedBy: user.name, createdAt: Date.now(), order: Date.now() } });
+    if (where) toast(where);
   }
   const key = historyKey(name);
-  ops.push({ type: "set", col: "history", id: key, data: { name, category, count: (history.get(key)?.count || 0) + 1, lastUsed: Date.now() } });
+  ops.push({ type: "set", col: "history", id: key, data: { name, category, store, count: (history.get(key)?.count || 0) + 1, lastUsed: Date.now() } });
   save(ops);
 }
 
@@ -607,6 +663,7 @@ function openEdit(id) {
   editingId = id;
   $("edit-name").value = it.name;
   $("edit-category").value = categoryExists(it.category) ? it.category : FALLBACK_CATEGORY;
+  $("edit-store").value = storeOf(it);
   const when = it.createdAt ? new Date(it.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
   $("edit-meta").textContent = [it.addedBy && `Added by ${it.addedBy}`, when && `on ${when}`].filter(Boolean).join(" ");
   $("dlg-edit").showModal();
@@ -617,10 +674,11 @@ function saveEdit() {
   if (!it) return;
   const name = $("edit-name").value.trim().replace(/\s+/g, " ");
   const category = $("edit-category").value;
+  const store = $("edit-store").value;
   if (!name) return;
-  const ops = [{ type: "update", col: "items", id: it.id, data: { name, category } }];
+  const ops = [{ type: "update", col: "items", id: it.id, data: { name, category, store } }];
   const key = historyKey(name);
-  ops.push({ type: "set", col: "history", id: key, data: { name, category, count: history.get(key)?.count || 1, lastUsed: Date.now() } });
+  ops.push({ type: "set", col: "history", id: key, data: { name, category, store, count: history.get(key)?.count || 1, lastUsed: Date.now() } });
   save(ops);
 }
 
@@ -633,10 +691,10 @@ function deleteItem(id) {
 }
 
 async function clearChecked() {
-  const done = items.filter((i) => i.checked);
+  const done = visibleItems().filter((i) => i.checked); // only what the current tab shows
   if (!done.length) { toast("Nothing is checked off"); return; }
   const n = `${done.length} checked item${done.length > 1 ? "s" : ""}`;
-  if (!(await ask({ title: `Remove ${n}?`, message: "They'll be deleted from the list for everyone.", okLabel: "Remove", danger: true }))) return;
+  if (!(await ask({ title: `Remove ${n}?`, message: "They'll be deleted from the list for everyone." + (tab === "all" ? "" : ` Only items on the ${STORES[tab]} tab are removed.`), okLabel: "Remove", danger: true }))) return;
   // Batches top out at 500 writes; a grocery list won't get near that, but be safe.
   for (let i = 0; i < done.length; i += 450) {
     save(done.slice(i, i + 450).map((it) => ({ type: "delete", col: "items", id: it.id })));
@@ -645,7 +703,7 @@ async function clearChecked() {
 }
 
 function uncheckAll() {
-  const done = items.filter((i) => i.checked);
+  const done = visibleItems().filter((i) => i.checked); // only what the current tab shows
   if (!done.length) { toast("Nothing is checked off"); return; }
   save(done.map((it) => ({ type: "update", col: "items", id: it.id, data: { checked: false, checkedBy: null, checkedAt: null } })));
 }
@@ -778,6 +836,7 @@ function wireUp() {
 
   const nameInput = $("add-name");
   nameInput.addEventListener("input", () => {
+    suggestStore();
     if (categoryTouched) return;
     const remembered = history.get(historyKey(nameInput.value));
     const cat = remembered?.category && categoryExists(remembered.category) ? remembered.category : guessCategory(nameInput.value);
@@ -799,11 +858,19 @@ function wireUp() {
       if (id === "add-category") categoryTouched = true;
     });
   }
+  for (const id of ["add-store", "edit-store"])
+    $(id).replaceChildren(...Object.entries(STORES).map(([value, label]) => new Option(label, value)));
+  $("add-store").addEventListener("change", () => { storeTouched = true; });
+  suggestStore();
+  for (const b of document.querySelectorAll("#store-tabs [data-tab]")) b.onclick = () => setTab(b.dataset.tab);
+
   $("add-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    addItem(nameInput.value, $("add-category").value);
+    addItem(nameInput.value, $("add-category").value, $("add-store").value, storeTouched);
     nameInput.value = "";
     categoryTouched = false;
+    storeTouched = false;
+    suggestStore();
     nameInput.focus();
   });
 
