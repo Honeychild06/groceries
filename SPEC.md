@@ -4,7 +4,7 @@ What the app should do, as agreed on 2026-12-04.
 
 ## Status
 
-The app is in use. Stores are built. Notes are **not built yet**.
+The app is in use. Stores and notes are built.
 
 ## People and access
 
@@ -31,13 +31,16 @@ The app is in use. Stores are built. Notes are **not built yet**.
 - Both stores share one category order. Separate orders may be considered after
   a few shopping trips.
 
-## Notes (not built)
+## Notes
 
 - Each item has one optional note, for quantity or brand.
 - The same item with different notes gets separate lines, each checked off
   separately.
 - When adding an item again, earlier name and note combinations are suggested
-  and can be picked with a tap.
+  and can be picked with a tap. Picking one fills in the name and note; Add puts
+  it on the list. Anything already on the list is not suggested.
+- Each name and note combination remembers its own store and category. A new
+  note starts with the ones remembered for that name.
 
 ## Shopping
 
@@ -48,7 +51,7 @@ The app is in use. Stores are built. Notes are **not built yet**.
 ## Order of work
 
 1. Check reliability: privacy, sign-in and offline use.
-2. Add stores (built), then notes.
+2. Add stores (built), then notes (built).
 3. Invite everyone (done).
 
 ### Reliability checks

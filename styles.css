@@ -137,9 +137,11 @@ h2 { font-size: 1.2rem; margin-bottom: 12px; }
 .box svg { width: 16px; height: 16px; opacity: 0; }
 .item-text { display: flex; flex-direction: column; min-width: 0; }
 .item-name { overflow-wrap: anywhere; }
+.item-note { font-size: .88rem; color: var(--muted); overflow-wrap: anywhere; }
 .item-by { font-size: .75rem; color: var(--muted); }
 .item.checked .box { background: var(--accent); border-color: var(--accent); }
 .item.checked .box svg { opacity: 1; }
+.item.checked .item-note { text-decoration: line-through; }
 .item.checked .item-name { text-decoration: line-through; color: var(--muted); }
 .item-store {
   flex: none; margin-left: auto; font-size: .75rem; font-weight: 600; color: var(--muted);
@@ -166,6 +168,14 @@ h2 { font-size: 1.2rem; margin-bottom: 12px; }
   padding: 10px 12px; min-height: 44px; min-width: 0;
 }
 .addbar input { flex: 1 1 60%; }
+.addbar #add-note { flex: 1 0 100%; }
+.suggestions { flex: 0 0 100%; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.suggestions button {
+  flex: none; max-width: 85%; min-height: 40px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px;
+  font: inherit; font-size: .95rem; color: var(--ink); background: var(--accent-soft); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.suggestions .note { color: var(--muted); }
 .addbar select { flex: 1 1 40%; }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 
@@ -201,6 +211,8 @@ dialog label input, dialog label select { font-weight: 400; }
   background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; z-index: 20;
   font-size: .9rem; max-width: 90vw; display: flex; gap: 12px; align-items: center;
 }
+/* The add bar is taller while an item is being typed */
+body:has(#add-note:not([hidden])) .toast { bottom: calc(232px + env(safe-area-inset-bottom)); }
 .toast button { font: inherit; font-weight: 700; color: var(--accent); background: none; border: 0; cursor: pointer; }
 
 /* Drag to reorder */
