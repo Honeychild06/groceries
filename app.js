@@ -58,6 +58,13 @@ function guessCategory(name) {
 
 const normalize = (s) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const historyKey = (s) => normalize(s).replace(/[\/.#$\[\]]/g, "-").slice(0, 120) || "-";
+const tidy = (s) => s.trim().replace(/\s+/g, " ");
+
+// Each item has one optional note (quantity or brand). The same name with a
+// different note is a separate line on the list.
+const noteOf = (x) => (typeof x?.note === "string" ? x.note : "");
+const sameLine = (x, name, note) => normalize(x.name) === normalize(name) && normalize(noteOf(x)) === normalize(note);
+const withNote = (name, note) => (note ? `${name} (${note})` : name);
 
 // ---------------------------------------------------------------------------
 // Backends: Firebase (shared) and demo (this device only). Both expose
@@ -170,7 +177,10 @@ let backend;
 let user = null;
 let categories = [];
 let items = [];
-const history = new Map(); // historyKey -> { name, category, store }
+// What has been added before. Each name has an entry, and so does each name and
+// note together: comboKey -> { name, note, category, store, count }. A name only
+// ever added with notes has a count of 0.
+const history = new Map();
 let unsubscribers = [];
 let collapsed = new Set(JSON.parse(localStorage.getItem("grocery-collapsed") || "[]"));
 let categoryTouched = false;
@@ -262,12 +272,12 @@ function onUserChanged(u) {
     }),
     listen("items", (docs) => {
       items = docs;
-      gotItems = true; ready(); render(); renderHistory();
+      gotItems = true; ready(); render(); renderSuggestions();
     }),
     listen("history", (docs) => {
       history.clear();
       for (const d of docs) history.set(d.id, d);
-      renderHistory();
+      renderSuggestions();
     }),
   );
 }
@@ -489,7 +499,7 @@ function render() {
         <button class="grip" aria-label="Drag to reorder">${GRIP}</button>
         <button class="item-toggle" role="checkbox" aria-checked="${!!it.checked}">
           <span class="box">${CHECK_SVG}</span>
-          <span class="item-text"><span class="item-name"></span><span class="item-by"></span></span>
+          <span class="item-text"><span class="item-name"></span><span class="item-note" hidden></span><span class="item-by"></span></span>
           <span class="item-store" hidden></span>
         </button>
         <button class="item-more" aria-label="Edit">⋯</button>`;
@@ -500,6 +510,8 @@ function render() {
         onEnd: finishItemDrag,
       });
       li.querySelector(".item-name").textContent = it.name;
+      li.querySelector(".item-note").textContent = noteOf(it);
+      li.querySelector(".item-note").hidden = !noteOf(it);
       const firstName = (it.addedBy || "").split(" ")[0];
       li.querySelector(".item-by").textContent = firstName && firstName !== user?.name?.split(" ")[0] ? `added by ${firstName}` : "";
       // On a store tab the only thing worth pointing out is what could wait for the other store.
@@ -550,26 +562,87 @@ function setTab(next) {
   window.scrollTo(0, 0);
 }
 
+const comboKey = (name, note) => historyKey(name) + (note.trim() ? `::${historyKey(note)}` : "");
+// How this name and note were last added, or else how the name was.
+const remembered = (name, note) => history.get(comboKey(name, note)) || history.get(historyKey(name));
+
+// Writes that remember an item for next time. `added` is 1 when it was added to
+// the list and 0 when it was only edited.
+function rememberOps({ name, note, category, store }, added) {
+  const entry = (key, data, count) => ({ type: "set", col: "history", id: key, data: { ...data, category, store, count, lastUsed: Date.now() } });
+  const counted = (key) => Math.max(1, (history.get(key)?.count || 0) + added);
+  const nameKey = historyKey(name);
+  if (!note) return [entry(nameKey, { name }, counted(nameKey))];
+  const key = comboKey(name, note);
+  const ops = [entry(key, { name, note }, counted(key))];
+  // Without an entry of its own, the plain name follows whatever was last added with a note.
+  if (!history.get(nameKey)?.count) ops.push(entry(nameKey, { name }, 0));
+  return ops;
+}
+
 // The store last used for this item, or null if it has never had one.
-function rememberedStore(name) {
-  const h = history.get(historyKey(name));
+function rememberedStore(name, note) {
+  const h = remembered(name, note);
   return h && Object.hasOwn(STORES, h.store) ? h.store : null;
 }
 
 // Fills in the store next to the add box, unless someone has picked one.
 function suggestStore() {
   if (storeTouched) return;
-  $("add-store").value = rememberedStore($("add-name").value) || (tab === "all" ? DEFAULT_STORE : tab);
+  $("add-store").value = rememberedStore($("add-name").value, $("add-note").value) || (tab === "all" ? DEFAULT_STORE : tab);
 }
 
-function renderHistory() {
-  const onList = new Set(items.filter((i) => !i.checked).map((i) => normalize(i.name)));
-  $("history-list").replaceChildren(
-    ...[...history.values()]
-      .filter((h) => !onList.has(normalize(h.name)))
-      .sort((a, b) => (b.count || 0) - (a.count || 0))
-      .slice(0, 300)
-      .map((h) => new Option(h.name)));
+// Fills in the store and category for what is in the add box, unless they've been picked.
+function addFieldsChanged() {
+  const name = $("add-name").value;
+  if (!name.trim()) $("add-note").value = ""; // the note box is hidden along with the name
+  renderSuggestions();
+  suggestStore();
+  if (categoryTouched) return;
+  const last = remembered(name, $("add-note").value);
+  const cat = last?.category && categoryExists(last.category) ? last.category : guessCategory(name);
+  if (cat && categoryExists(cat)) $("add-category").value = cat;
+  else if (categoryExists(FALLBACK_CATEGORY)) $("add-category").value = FALLBACK_CATEGORY;
+}
+
+// Things added before that match what is being typed, leaving out what is
+// already on the list. Tapping one fills in the name and note.
+function renderSuggestions() {
+  const name = $("add-name").value, note = $("add-note").value;
+  const typed = normalize(name);
+  $("add-note").hidden = !typed;
+  const words = typed.split(" ");
+  const matches = (h) => {
+    const have = normalize(`${h.name} ${noteOf(h)}`).split(" ");
+    return words.every((w) => have.some((x) => x.startsWith(w)));
+  };
+  const startsWith = (h) => normalize(h.name).startsWith(typed);
+  const found = !typed ? [] : [...history.values()]
+    .filter((h) => h.name && h.count !== 0 && matches(h) && !sameLine(h, name, note))
+    .filter((h) => !items.some((i) => !i.checked && sameLine(i, h.name, noteOf(h))))
+    .sort((a, b) => (startsWith(b) - startsWith(a)) || (b.count || 0) - (a.count || 0))
+    .slice(0, 12);
+  const row = $("add-suggestions");
+  row.hidden = !found.length;
+  row.replaceChildren(...found.map((h) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = h.name;
+    if (noteOf(h)) {
+      const n = document.createElement("span");
+      n.className = "note";
+      n.textContent = ` · ${noteOf(h)}`;
+      b.append(n);
+    }
+    b.onmousedown = (e) => e.preventDefault(); // keeps the keyboard open
+    b.onclick = () => {
+      $("add-name").value = h.name;
+      $("add-note").value = noteOf(h);
+      addFieldsChanged();
+    };
+    return b;
+  }));
+  row.scrollLeft = 0;
 }
 
 function toggleCollapsed(id) {
@@ -630,31 +703,30 @@ function toggleItem(it) {
   if (navigator.vibrate) navigator.vibrate(10);
 }
 
-function addItem(rawName, category, store, storePicked) {
-  const name = rawName.trim().replace(/\s+/g, " ");
+function addItem(rawName, rawNote, category, store, storePicked) {
+  const name = tidy(rawName), note = tidy(rawNote);
   if (!name) return;
-  const existing = items.find((i) => normalize(i.name) === normalize(name));
+  const existing = items.find((i) => sameLine(i, name, note));
+  const label = existing ? withNote(existing.name, noteOf(existing)) : withNote(name, note);
   const ops = [];
   // Say so when the item doesn't simply go to the store tab being looked at.
   let where = "";
   if (tab !== "all" && store !== tab) {
     const place = store === "either" ? "for either store" : `to ${STORES[store]}`;
-    where = storePicked ? `Added ${name} ${place}` : `Added ${name} ${place}, like last time`;
+    where = storePicked ? `Added ${label} ${place}` : `Added ${label} ${place}, like last time`;
   }
   if (existing && !existing.checked) {
-    toast(onTab(existing) ? `${existing.name} is already on the list` : `${existing.name} is already on the ${STORES[storeOf(existing)]} list`);
+    toast(onTab(existing) ? `${label} is already on the list` : `${label} is already on the ${STORES[storeOf(existing)]} list`);
     return;
   }
   if (existing) {
     ops.push({ type: "update", col: "items", id: existing.id, data: { checked: false, checkedBy: null, checkedAt: null, category, store, addedBy: user.name } });
-    toast(where || `${existing.name} is back on the list`);
+    toast(where || `${label} is back on the list`);
   } else {
-    ops.push({ type: "set", col: "items", id: backend.newId(), data: { name, category, store, checked: false, addedBy: user.name, createdAt: Date.now(), order: Date.now() } });
+    ops.push({ type: "set", col: "items", id: backend.newId(), data: { name, note, category, store, checked: false, addedBy: user.name, createdAt: Date.now(), order: Date.now() } });
     if (where) toast(where);
   }
-  const key = historyKey(name);
-  ops.push({ type: "set", col: "history", id: key, data: { name, category, store, count: (history.get(key)?.count || 0) + 1, lastUsed: Date.now() } });
-  save(ops);
+  save([...ops, ...rememberOps({ name, note, category, store }, 1)]);
 }
 
 function openEdit(id) {
@@ -662,6 +734,7 @@ function openEdit(id) {
   if (!it) return;
   editingId = id;
   $("edit-name").value = it.name;
+  $("edit-note").value = noteOf(it);
   $("edit-category").value = categoryExists(it.category) ? it.category : FALLBACK_CATEGORY;
   $("edit-store").value = storeOf(it);
   const when = it.createdAt ? new Date(it.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
@@ -672,14 +745,14 @@ function openEdit(id) {
 function saveEdit() {
   const it = items.find((i) => i.id === editingId);
   if (!it) return;
-  const name = $("edit-name").value.trim().replace(/\s+/g, " ");
+  const name = tidy($("edit-name").value), note = tidy($("edit-note").value);
   const category = $("edit-category").value;
   const store = $("edit-store").value;
   if (!name) return;
-  const ops = [{ type: "update", col: "items", id: it.id, data: { name, category, store } }];
-  const key = historyKey(name);
-  ops.push({ type: "set", col: "history", id: key, data: { name, category, store, count: history.get(key)?.count || 1, lastUsed: Date.now() } });
-  save(ops);
+  save([
+    { type: "update", col: "items", id: it.id, data: { name, note, category, store } },
+    ...rememberOps({ name, note, category, store }, 0),
+  ]);
 }
 
 function deleteItem(id) {
@@ -687,7 +760,7 @@ function deleteItem(id) {
   if (!it) return;
   const { id: _, ...data } = it;
   save([{ type: "delete", col: "items", id }]);
-  toast(`Deleted ${it.name}`, "Undo", () => save([{ type: "set", col: "items", id, data }]));
+  toast(`Deleted ${withNote(it.name, noteOf(it))}`, "Undo", () => save([{ type: "set", col: "items", id, data }]));
 }
 
 async function clearChecked() {
@@ -834,15 +907,8 @@ function wireUp() {
   };
   $("btn-denied-signout").onclick = () => backend.signOut();
 
-  const nameInput = $("add-name");
-  nameInput.addEventListener("input", () => {
-    suggestStore();
-    if (categoryTouched) return;
-    const remembered = history.get(historyKey(nameInput.value));
-    const cat = remembered?.category && categoryExists(remembered.category) ? remembered.category : guessCategory(nameInput.value);
-    if (cat && categoryExists(cat)) $("add-category").value = cat;
-    else if (categoryExists(FALLBACK_CATEGORY)) $("add-category").value = FALLBACK_CATEGORY;
-  });
+  const nameInput = $("add-name"), noteInput = $("add-note");
+  for (const el of [nameInput, noteInput]) el.addEventListener("input", addFieldsChanged);
   for (const id of ["add-category", "edit-category"]) {
     const sel = $(id);
     sel.addEventListener("change", () => {
@@ -866,11 +932,13 @@ function wireUp() {
 
   $("add-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    addItem(nameInput.value, $("add-category").value, $("add-store").value, storeTouched);
+    addItem(nameInput.value, noteInput.value, $("add-category").value, $("add-store").value, storeTouched);
     nameInput.value = "";
+    noteInput.value = "";
     categoryTouched = false;
     storeTouched = false;
     suggestStore();
+    renderSuggestions();
     nameInput.focus();
   });
 

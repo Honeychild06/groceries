@@ -75,10 +75,13 @@
     </div>
 
     <form id="add-form" class="addbar" autocomplete="off">
-      <input id="add-name" type="text" placeholder="Add an item…" list="history-list"
+      <!-- The suggestions and the note box only appear once a name is being typed -->
+      <div id="add-suggestions" class="suggestions" role="group" aria-label="Added before" hidden></div>
+      <input id="add-name" type="text" placeholder="Add an item…"
              enterkeyhint="done" autocapitalize="sentences" aria-label="Item name" required>
-      <datalist id="history-list"></datalist>
       <button class="btn btn-primary" type="submit" aria-label="Add item">Add</button>
+      <input id="add-note" type="text" placeholder="Note: amount or brand (optional)" maxlength="80"
+             enterkeyhint="done" aria-label="Note" hidden>
       <select id="add-category" aria-label="Category"></select>
       <select id="add-store" aria-label="Store"></select>
     </form>
@@ -101,6 +104,7 @@
     <form id="edit-form" method="dialog">
       <h2>Edit item</h2>
       <label>Name <input id="edit-name" type="text" required></label>
+      <label>Note <input id="edit-note" type="text" placeholder="Amount or brand (optional)" maxlength="80"></label>
       <label>Category <select id="edit-category"></select></label>
       <label>Store <select id="edit-store"></select></label>
       <p id="edit-meta" class="muted small"></p>
